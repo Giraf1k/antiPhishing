@@ -77,6 +77,56 @@ const ALLOWED_ATTACHMENT_HOSTS = new Set([
     "media.discordapp.net"
 ]);
 
+// Multi-tenant / user-content platforms where a single malicious URL must not flag the entire host
+const SHARED_HOSTING_DOMAINS = new Set([
+    "github.com",
+    "raw.githubusercontent.com",
+    "gist.github.com",
+    "gitlab.com",
+    "bitbucket.org",
+    "drive.google.com",
+    "docs.google.com",
+    "sites.google.com",
+    "storage.googleapis.com",
+    "google.com",
+    "discord.com",
+    "discordapp.com",
+    "cdn.discordapp.com",
+    "media.discordapp.net",
+    "dropbox.com",
+    "dropboxusercontent.com",
+    "onedrive.live.com",
+    "mega.nz",
+    "mediafire.com",
+    "pastebin.com",
+    "t.me",
+    "telegram.org",
+    "youtube.com",
+    "youtu.be",
+    "reddit.com",
+    "twitch.tv",
+    "steampowered.com",
+    "steamcommunity.com",
+    "wikipedia.org",
+    "tenor.com",
+    "giphy.com",
+    "pages.dev",
+    "workers.dev",
+    "vercel.app",
+    "netlify.app",
+    "firebaseapp.com",
+    "web.app",
+    "amazonaws.com",
+    "cloudfront.net",
+    "azureedge.net",
+    "blogspot.com",
+    "wordpress.com",
+    "vk.com",
+    "catbox.moe",
+    "gofile.io",
+    "pixeldrain.com"
+]);
+
 const BLOCKLIST_TTL_MS = 6 * 60 * 60 * 1000;
 const VT_DOMAIN_CACHE_TTL_MS = 30 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 6000;
@@ -618,7 +668,19 @@ export async function submitUrlVirusTotal(event: IpcMainInvokeEvent, rawUrl: str
     return submitAndPollVirusTotalUrl(safe, apiKey.trim());
 }
 
-export async function checkUrlHaus(event: IpcMainInvokeEvent, rawUrl: string, authKey: string): Promise<UrlHausSummary> {
+function isSharedHostingDomain(hostname: string): boolean {
+    const clean = normalizeDomain(hostname);
+    if (!clean) return false;
+    if (SHARED_HOSTING_DOMAINS.has(clean)) return true;
+
+    const parts = clean.split(".");
+    for (let i = 1; i <= parts.length - 2; i++) {
+        if (SHARED_HOSTING_DOMAINS.has(parts.slice(i).join("."))) return true;
+    }
+    return false;
+}
+
+export async function checkUrlHaus(event: IpcMainInvokeEvent, rawUrl: string, authKey: string, urlOnly = false): Promise<UrlHausSummary> {
     if (!isTrustedSender(event) || !authKey?.trim()) {
         return { found: false, error: "No Auth-Key" };
     }
@@ -650,6 +712,10 @@ export async function checkUrlHaus(event: IpcMainInvokeEvent, rawUrl: string, au
                     reference: data.urlhaus_reference
                 };
             }
+        }
+
+        if (urlOnly || isSharedHostingDomain(safe.hostname)) {
+            return { found: false };
         }
 
         const hostRes = await fetch("https://urlhaus-api.abuse.ch/v1/host/", {

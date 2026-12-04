@@ -77,6 +77,14 @@ let activeJobs = 0;
 const jobQueue: Array<() => void> = [];
 let lastAutoVtAt = 0;
 
+const AUTO_URLHAUS_TRUSTED_HOSTS = new Set([
+    "github.com",
+    "raw.githubusercontent.com",
+    "gist.github.com",
+    "gitlab.com",
+    "drive.google.com"
+]);
+
 function getNative(): PluginNative<typeof import("./native")> | undefined {
     return VencordNative?.pluginHelpers?.AntiPhishing as PluginNative<typeof import("./native")> | undefined;
 }
@@ -334,9 +342,10 @@ export function scanUrl(
 
         // 3. URLhaus API (if abuse.ch Auth-Key is configured)
         const abuseKey = settings.store.abuseChAuthKey.trim();
-        if (native?.checkUrlHaus && abuseKey && (!heuristic.isTrusted || options.force)) {
+        const isCodeOrFileHost = AUTO_URLHAUS_TRUSTED_HOSTS.has(domain);
+        if (native?.checkUrlHaus && abuseKey && (!heuristic.isTrusted || isCodeOrFileHost || options.force)) {
             try {
-                urlhaus = await native.checkUrlHaus(finalUrl, abuseKey);
+                urlhaus = await native.checkUrlHaus(finalUrl, abuseKey, heuristic.isTrusted);
                 if (urlhaus.found) {
                     level = elevateStatus(level, "danger");
                     const tagsText = urlhaus.tags?.length ? ` [${urlhaus.tags.join(", ")}]` : "";
