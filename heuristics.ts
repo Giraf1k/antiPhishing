@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { t } from "./i18n";
+
 export type ThreatLevel = "safe" | "redirect" | "warning" | "danger";
 
 export interface UrlHeuristicResult {
@@ -250,11 +252,12 @@ export function analyzeUrlHeuristics(
     customWhitelist: Set<string> = new Set(),
     customBlacklist: Set<string> = new Set()
 ): UrlHeuristicResult {
+    const str = t();
     let parsed: URL;
     try {
         parsed = new URL(rawUrl);
     } catch {
-        return { level: "warning", reasons: ["Некорректный формат URL"], isTrusted: false, isShortener: false, skipRedirect: true };
+        return { level: "warning", reasons: [str.reasonInvalidUrl], isTrusted: false, isShortener: false, skipRedirect: true };
     }
 
     const host = normalizeHostname(parsed.hostname);
@@ -269,44 +272,44 @@ export function analyzeUrlHeuristics(
 
     if (matchesDomainSet(host, customBlacklist)) {
         level = elevateLevel(level, "danger");
-        reasons.push(`Домен в вашем чёрном списке (${host})`);
+        reasons.push(str.reasonCustomBlacklist(host));
         skipRedirect = true;
     }
 
     if (parsed.username || parsed.password) {
         level = elevateLevel(level, "danger");
-        reasons.push("Ссылка содержит учётные данные (@) — частый приём маскировки фишинга");
+        reasons.push(str.reasonCredentialsInUrl);
         skipRedirect = true;
     }
 
-    // Проверка маскированных ссылок: текст выглядит как один домен, а href ведёт на другой
+    // Masked link check: visible text looks like one domain, href points to another
     const visibleDomain = extractDomainFromVisibleText(visibleText);
     if (visibleDomain && getRegistrableDomain(visibleDomain) !== rootDomain) {
         level = elevateLevel(level, "danger");
-        reasons.push(`Маскировка ссылки: текст указывает на ${visibleDomain}, а реальный адрес — ${host}`);
+        reasons.push(str.reasonMaskedLink(visibleDomain, host));
     }
 
     if (matchesDomainSet(host, IP_LOGGER_DOMAINS)) {
         level = elevateLevel(level, "danger");
-        reasons.push(`Известный IP-логгер (${host})`);
+        reasons.push(str.reasonIpLogger(host));
         skipRedirect = true;
     }
 
     if (!isTrusted) {
         if (host.includes("xn--")) {
             level = elevateLevel(level, "danger");
-            reasons.push(`Punycode / IDN домен (${host}) — возможна подмена символов (гомограф)`);
+            reasons.push(str.reasonPunycode(host));
         }
 
         if (IPV4_REGEX.test(host) || host.startsWith("[")) {
             const pathExt = parsed.pathname.split(".").pop()?.toLowerCase() ?? "";
             if (EXECUTABLE_EXTENSIONS.has(pathExt)) {
                 level = elevateLevel(level, "danger");
-                reasons.push(`Прямая загрузка исполняемого файла (.${pathExt}) с IP-адреса`);
+                reasons.push(str.reasonIpExecutable(pathExt));
                 skipRedirect = true;
             } else {
                 level = elevateLevel(level, "warning");
-                reasons.push("Ссылка ведёт напрямую на IP-адрес вместо домена");
+                reasons.push(str.reasonDirectIp);
             }
         }
 
@@ -316,7 +319,7 @@ export function analyzeUrlHeuristics(
             const dist = levenshtein(rootDomain, brand.domain);
             if (dist > 0 && dist <= 2) {
                 level = elevateLevel(level, "danger");
-                reasons.push(`Похож на подделку ${brand.label} (${rootDomain} ≈ ${brand.domain})`);
+                reasons.push(str.reasonTyposquat(brand.label, rootDomain, brand.domain));
                 skipRedirect = true;
                 break;
             }
@@ -326,32 +329,33 @@ export function analyzeUrlHeuristics(
         const matchedKeyword = PHISHING_KEYWORDS.find(kw => loweredHostAndPath.includes(kw));
         if (matchedKeyword) {
             level = elevateLevel(level, "danger");
-            reasons.push(`Подозрительный фишинг-паттерн в адресе («${matchedKeyword}»)`);
+            reasons.push(str.reasonPhishingKeyword(matchedKeyword));
             skipRedirect = true;
         }
 
         const pathExt = parsed.pathname.split("/").pop()?.split(".").pop()?.toLowerCase() ?? "";
         if (EXECUTABLE_EXTENSIONS.has(pathExt)) {
             level = elevateLevel(level, "warning");
-            reasons.push(`Прямая ссылка на исполняемый файл (.${pathExt})`);
+            reasons.push(str.reasonDirectExecutable(pathExt));
         }
     }
 
     if (isShortener && level === "safe") {
         level = "redirect";
-        reasons.push(`Сокращатель ссылок (${host})`);
+        reasons.push(str.reasonShortener(host));
     }
 
     return { level, reasons, isTrusted, isShortener, skipRedirect };
 }
 
 export function analyzeAttachmentFilename(filename: string): AttachmentHeuristicResult {
+    const str = t();
     const reasons: string[] = [];
     let level: ThreatLevel = "safe";
 
     if (RLO_REGEX.test(filename)) {
         level = "danger";
-        reasons.push("Обнаружен скрытый Unicode-символ RLO (подмена расширения файла)");
+        reasons.push(str.reasonRlo);
     }
 
     const cleanName = filename.replace(RLO_REGEX, "").trim().toLowerCase();
@@ -365,12 +369,12 @@ export function analyzeAttachmentFilename(filename: string): AttachmentHeuristic
 
     if (isExecutable && DECOY_EXTENSIONS.has(prevExt)) {
         level = "danger";
-        reasons.push(`Маскировка двойным расширением (.${prevExt}.${ext})`);
+        reasons.push(str.reasonDoubleExt(prevExt, ext));
     } else if (isExecutable) {
         level = elevateLevel(level, "warning");
-        reasons.push(`Исполняемый файл или скрипт (.${ext})`);
+        reasons.push(str.reasonExecutableFile(ext));
     } else if (isArchive) {
-        reasons.push(`Архив (.${ext}) — проверьте содержимое перед запуском`);
+        reasons.push(str.reasonArchiveFile(ext));
     }
 
     return { level, reasons, isMedia, isExecutable, isArchive };

@@ -15,6 +15,7 @@ import {
     parseCustomDomainList,
     type ThreatLevel
 } from "./heuristics";
+import { t } from "./i18n";
 import type {
     BlocklistMatch,
     BlocklistStats,
@@ -257,6 +258,7 @@ export function scanUrl(
     notifyUrl(key, initial);
 
     const task = runWithConcurrency(async () => {
+        const str = t();
         const native = getNative();
         const reasons = [...heuristic.reasons];
         let level: ThreatLevel = heuristic.level;
@@ -270,18 +272,18 @@ export function scanUrl(
         const domainsToCheck = new Set<string>();
         if (domain) domainsToCheck.add(domain);
 
-        // 1. Локальная фишинг-база по исходному домену
+        // 1. Local phishing lists for the original domain
         if (native?.checkBlocklistDomains && settings.store.enableLocalBlocklists && domainsToCheck.size > 0) {
             try {
                 blocklist = await native.checkBlocklistDomains([...domainsToCheck]);
                 if (blocklist.matched) {
                     level = elevateStatus(level, "danger");
-                    reasons.push(`Найден в базе фишинга ${blocklist.source}: ${blocklist.domain}`);
+                    reasons.push(str.reasonBlocklist(blocklist.source ?? "", blocklist.domain ?? domain));
                 }
             } catch { }
         }
 
-        // 2. Проверка редиректов (никогда не ходим по IP-логгерам и уже подтверждённому фишингу)
+        // 2. Redirect resolution (never probe IP loggers or confirmed phishing)
         const shouldCheckRedirects =
             native?.resolveRedirects &&
             !heuristic.skipRedirect &&
@@ -300,7 +302,7 @@ export function scanUrl(
                 if (redirect.redirected) {
                     const finalHost = normalizeHostname(new URL(finalUrl).hostname);
                     level = elevateStatus(level, "redirect");
-                    reasons.push(`Редирект (${redirectChain.length - 1} перех.) → ${finalHost}`);
+                    reasons.push(str.reasonRedirect(redirectChain.length - 1, finalHost));
 
                     const hopHosts: string[] = [];
                     for (const hopUrl of redirectChain.slice(1)) {
@@ -310,12 +312,11 @@ export function scanUrl(
                         } catch { }
                     }
 
-                    // Проверяем финальный URL эвристикой и фишинг-базами
                     const finalHeuristic = analyzeUrlHeuristics(finalUrl, undefined, customWhitelist, customBlacklist);
                     if (finalHeuristic.level !== "safe") {
                         level = elevateStatus(level, finalHeuristic.level);
                         for (const r of finalHeuristic.reasons) {
-                            if (!reasons.includes(r)) reasons.push(`Конечный адрес: ${r}`);
+                            if (!reasons.includes(r)) reasons.push(str.reasonFinalPrefix(r));
                         }
                     }
 
@@ -324,14 +325,14 @@ export function scanUrl(
                         if (hopMatch.matched) {
                             blocklist = hopMatch;
                             level = elevateStatus(level, "danger");
-                            reasons.push(`Редирект ведёт на фишинговый домен (${hopMatch.source}: ${hopMatch.domain})`);
+                            reasons.push(str.reasonRedirectPhish(hopMatch.source ?? "", hopMatch.domain ?? finalHost));
                         }
                     }
                 }
             } catch { }
         }
 
-        // 3. URLhaus API (если указан Auth-Key от abuse.ch)
+        // 3. URLhaus API (if abuse.ch Auth-Key is configured)
         const abuseKey = settings.store.abuseChAuthKey.trim();
         if (native?.checkUrlHaus && abuseKey && (!heuristic.isTrusted || options.force)) {
             try {
@@ -339,12 +340,12 @@ export function scanUrl(
                 if (urlhaus.found) {
                     level = elevateStatus(level, "danger");
                     const tagsText = urlhaus.tags?.length ? ` [${urlhaus.tags.join(", ")}]` : "";
-                    reasons.push(`URLhaus: обнаружена угроза (${urlhaus.threat ?? "malware"})${tagsText}`);
+                    reasons.push(str.reasonUrlHaus(urlhaus.threat ?? "malware", tagsText));
                 }
             } catch { }
         }
 
-        // 4. VirusTotal API v3 (при ручном запросе или если включён автоскан с учётом лимита)
+        // 4. VirusTotal API v3 (manual check or throttled auto-scan)
         const vtKey = settings.store.virusTotalApiKey.trim();
         const canAutoVt = settings.store.virusTotalAutoScanUrls && !heuristic.isTrusted && Date.now() - lastAutoVtAt >= VT_AUTO_MIN_INTERVAL_MS;
         const shouldRunVt = Boolean(vtKey && (options.submitVt || options.forceVt || canAutoVt));
@@ -355,7 +356,7 @@ export function scanUrl(
                     if (native.submitUrlVirusTotal) {
                         vt = await native.submitUrlVirusTotal(finalUrl, vtKey);
                     } else {
-                        vt = { found: false, malicious: 0, suspicious: 0, harmless: 0, undetected: 0, error: "Перезапустите Discord для обновления native-модуля" };
+                        vt = { found: false, malicious: 0, suspicious: 0, harmless: 0, undetected: 0, error: str.errorRestartNative };
                     }
                 } else if (native.checkUrlVirusTotal) {
                     vt = await native.checkUrlVirusTotal(finalUrl, vtKey);
@@ -363,17 +364,17 @@ export function scanUrl(
 
                 if (vt?.found) {
                     const vtTotal = vt.malicious + vt.suspicious + vt.harmless + vt.undetected;
-                    const scopeLabel = vt.scope === "domain" ? " (по домену)" : "";
+                    const scopeLabel = vt.scope === "domain" ? str.scopeDomainSuffix : "";
                     if (vt.malicious >= 3) {
                         level = elevateStatus(level, "danger");
-                        reasons.push(`VirusTotal${scopeLabel}: ${vt.malicious}/${vtTotal} антивирусов пометили как опасную`);
+                        reasons.push(str.reasonVtMaliciousUrl(scopeLabel, vt.malicious, vtTotal));
                     } else if (vt.malicious > 0) {
                         level = elevateStatus(level, "warning");
-                        reasons.push(`VirusTotal${scopeLabel}: ${vt.malicious}/${vtTotal} срабатываний (возможен ложный детект)`);
+                        reasons.push(str.reasonVtLowUrl(scopeLabel, vt.malicious, vtTotal, str.fpNote));
                     } else if (vt.suspicious > 0) {
                         level = elevateStatus(level, "warning");
-                        const fpNote = vt.suspicious <= 3 ? " (возможен ложный детект)" : "";
-                        reasons.push(`VirusTotal${scopeLabel}: ${vt.suspicious}/${vtTotal} антивирусов сочли подозрительной${fpNote}`);
+                        const fpNote = vt.suspicious <= 3 ? str.fpNote : "";
+                        reasons.push(str.reasonVtSuspiciousUrl(scopeLabel, vt.suspicious, vtTotal, fpNote));
                     }
                 }
             } catch { }
@@ -451,7 +452,8 @@ export function scanAttachmentItem(
 
     const maxBytes = Math.max(1, Number(settings.store.maxAttachmentSizeMb) || 25) * 1024 * 1024;
     if (size > 0 && size > maxBytes) {
-        const reasons = [...heuristic.reasons, `Файл больше лимита (${Math.round(size / 1024 / 1024)} МБ > ${settings.store.maxAttachmentSizeMb} МБ), SHA-256 не вычислялся`];
+        const str = t();
+        const reasons = [...heuristic.reasons, str.reasonAttachmentTooLargeSkip(Math.round(size / 1024 / 1024), settings.store.maxAttachmentSizeMb)];
         const largeResult: AttachmentScanResult = {
             id,
             filename,
@@ -478,6 +480,7 @@ export function scanAttachmentItem(
     notifyAttachment(id, initial);
 
     const task = runWithConcurrency(async () => {
+        const str = t();
         const native = getNative();
         const reasons = [...heuristic.reasons];
         let level: ThreatLevel = heuristic.level;
@@ -506,30 +509,30 @@ export function scanAttachmentItem(
                     error = res.error;
                 }
             } catch (err) {
-                error = err instanceof Error ? err.message : "Ошибка сканирования";
+                error = err instanceof Error ? err.message : str.errorScanGeneric;
             }
         }
 
         if (tooLarge) {
             level = elevateStatus(level, "warning");
-            reasons.push(`Файл превышает лимит ${settings.store.maxAttachmentSizeMb} МБ — SHA-256 не вычислен`);
+            reasons.push(str.reasonAttachmentTooLarge(settings.store.maxAttachmentSizeMb));
         }
 
         if (malwareBazaar?.found) {
             level = elevateStatus(level, "danger");
-            reasons.push(`MalwareBazaar: обнаружена вредоносная сигнатура${malwareBazaar.signature ? ` (${malwareBazaar.signature})` : ""}`);
+            reasons.push(str.reasonMalwareBazaar(malwareBazaar.signature));
         }
 
         if (vt?.malicious && vt.malicious >= 2) {
             level = elevateStatus(level, "danger");
-            reasons.push(`VirusTotal: ${vt.malicious} детектов по SHA-256`);
+            reasons.push(str.reasonVtFileMalicious(vt.malicious));
         } else if (vt?.malicious === 1) {
             level = elevateStatus(level, "warning");
-            reasons.push("VirusTotal: 1 детект по SHA-256 (возможен ложный детект)");
+            reasons.push(str.reasonVtFileOne);
         } else if (vt?.suspicious && vt.suspicious > 0) {
             level = elevateStatus(level, "warning");
-            const fpNote = vt.suspicious <= 3 ? " (возможен ложный детект)" : "";
-            reasons.push(`VirusTotal: ${vt.suspicious} подозрительных срабатываний${fpNote}`);
+            const fpNote = vt.suspicious <= 3 ? str.fpNote : "";
+            reasons.push(str.reasonVtFileSuspicious(vt.suspicious, fpNote));
         }
 
         const finalResult: AttachmentScanResult = {

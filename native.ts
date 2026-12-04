@@ -481,10 +481,10 @@ async function submitAndPollVirusTotalUrl(parsed: URL, apiKey: string): Promise<
         const submitData = await submitRes.json();
         const analysisId: string | undefined = submitData?.data?.id;
         if (!analysisId) {
-            return { found: false, malicious: 0, suspicious: 0, harmless: 0, undetected: 0, error: "Не получен ID анализа VT" };
+            return { found: false, malicious: 0, suspicious: 0, harmless: 0, undetected: 0, error: "VT analysis ID missing" };
         }
 
-        // Формат analysisId от VT: "u-<64hex_sha256>-<timestamp>"
+        // VT analysisId format: "u-<64hex_sha256>-<timestamp>"
         const vtUrlSha = /^u-([a-f0-9]{64})-/i.exec(analysisId)?.[1];
         const guiUrl = vtUrlSha
             ? `https://www.virustotal.com/gui/url/${vtUrlSha}`
@@ -498,7 +498,7 @@ async function submitAndPollVirusTotalUrl(parsed: URL, apiKey: string): Promise<
             });
 
             if (pollRes.status === 429) {
-                return { found: false, malicious: 0, suspicious: 0, harmless: 0, undetected: 0, submitted: true, guiUrl, rateLimited: true, error: "Анализ запущен, но достигнут лимит VT (429)" };
+                return { found: false, malicious: 0, suspicious: 0, harmless: 0, undetected: 0, submitted: true, guiUrl, rateLimited: true, error: "Scan submitted, VT rate limit (429)" };
             }
             if (!pollRes.ok) continue;
 
@@ -517,7 +517,7 @@ async function submitAndPollVirusTotalUrl(parsed: URL, apiKey: string): Promise<
             undetected: 0,
             submitted: true,
             guiUrl,
-            error: "Скан запущен в VT — нажмите «Проверить готовность VT» через ~15 сек"
+            error: "Scan queued on VT — check status again in ~15s"
         };
     } catch (err) {
         return {

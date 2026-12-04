@@ -1,60 +1,63 @@
+**English** | [Русский](README.ru.md)
+
 # AntiPhishing (Vencord Userplugin)
 
-Плагин-сканер ссылок и вложений (SHA-256) для [Vencord](https://vencord.dev/) с визуальными индикаторами безопасности прямо рядом со ссылками и под файлами.
+A link and attachment (SHA-256) security scanner for [Vencord](https://vencord.dev/) that displays inline status badges right next to links and beneath file attachments.
 
-## Индикаторы статуса
+## Status Badges
 
-- **Зелёный кружочек** — чисто (`safe`).
-- **Жёлтый треугольник** — редирект, сокращатель ссылок, исполняемый файл или низкий/возможно ложный детект (`redirect` / `warning`).
-- **Красный ромбик** — фишинг, IP-логгер, маскировка ссылки, RLO/двойное расширение файла или подтверждённый детект антивирусов (`danger`).
-- **Серый пульсирующий кружок** — идёт фоновая проверка.
+- **Green circle** — clean (`safe`).
+- **Yellow triangle** — redirect, URL shortener, executable file, or low/possible false-positive detection (`redirect` / `warning`).
+- **Red diamond** — phishing, IP logger, masked link spoofing, RLO/double file extension, or confirmed malware detection (`danger`).
+- **Pulsing gray circle** — background scan in progress.
 
-Клик по любому бейджу открывает подробный отчёт (цепочка редиректов, причины срабатывания, вердикты баз, SHA-256 файла с копированием, ручная отправка URL на скан в VirusTotal и ссылка на страницу отчёта VirusTotal).
+Clicking any badge opens a detailed report modal (full redirect chain, flagged reasons, engine verdicts, SHA-256 copy button, manual VirusTotal URL submission, and direct link to the VirusTotal report page).
 
-## Возможности
+## Features
 
-- **Работает сразу без API-ключей:**
-  - Локальные базы фишинга (`phish.sinking.yachts`, `Discord-AntiScam`, `Phishing.Database`), кэшируются в Electron main process на 6 часов.
-  - Мгновенные эвристики: известные IP-логгеры (без переходов по ним), маскированные ссылки (`[discord.com](https://evil.xyz)`), Punycode (`xn--`), тайпосквоттинг брендов, учётные данные `@` в URL, прямые IP-адреса.
-  - Безопасная проверка редиректов (`HEAD`, до 5 переходов, SSRF-фильтр приватных/локальных IP) с повторной проверкой конечного адреса.
-  - Проверка вложений через `MessageAccessoriesAPI`: детектор Unicode RLO (`\u202e`), двойных расширений-обманок (`.pdf.exe`, `.png.scr` и т. д.), опасных форматов и потоковый расчёт **SHA-256** (только для файлов с CDN Discord в пределах лимита размера).
-- **Опциональные внешние API (настраиваются в плагине):**
-  - **VirusTotal v3** (`x-apikey`) — проверка URL (с автоматическим fallback на репутацию домена, если точную ссылку ещё не сканировали, и ручной кнопкой «Отправить URL на скан VT») и проверка SHA-256 вложений. Встроенная защита от ложных срабатываний (`1–2` детекта помечаются предупреждением).
-  - **URLhaus и MalwareBazaar** (один бесплатный `Auth-Key` с [auth.abuse.ch](https://auth.abuse.ch/)).
-- **Предотвращение случайных переходов:**
-  - Окно подтверждения при клике по опасной ссылке (и опционально по редиректам).
-  - Пользовательские белый и чёрный списки доменов.
-  - Кэширование и дедупликация запросов (без повторного сканирования одинаковых ссылок).
+- **Interface language toggle:** `English` (default) / `Русский` in plugin settings.
+- **Works out of the box without API keys:**
+  - Local phishing blocklists (`phish.sinking.yachts`, `Discord-AntiScam`, `Phishing.Database`), cached in the Electron main process for 6 hours.
+  - Instant local heuristics: known IP loggers (never probed for redirects), masked link mismatches (`[discord.com](https://evil.xyz)`), Punycode (`xn--`), brand typosquatting, credentials (`@`) in URLs, and raw IP URLs.
+  - Safe redirect resolution (`HEAD`, up to 5 hops, SSRF filter blocking private/loopback IPs) with full re-checking of the final destination.
+  - Attachment guard via `MessageAccessoriesAPI`: detects Unicode RLO (`\u202e`), double extension spoofing (`.pdf.exe`, `.png.scr`, etc.), risky executable formats, and streams Discord CDN attachments to compute **SHA-256** locally within a configurable size limit.
+- **Optional external threat intelligence APIs:**
+  - **VirusTotal v3** (`x-apikey`) — checks URLs (automatically falling back to domain reputation if an exact URL hasn't been scanned yet, plus a manual **Submit URL to VT** action) and file SHA-256 hashes, with false-positive thresholds (`1–2` detections warn instead of hard-blocking).
+  - **URLhaus & MalwareBazaar** — powered by a single free `Auth-Key` from [auth.abuse.ch](https://auth.abuse.ch/).
+- **Click protection & performance:**
+  - Confirmation modal before opening dangerous links (and optionally redirects).
+  - Custom whitelist and blacklist domains.
+  - In-memory caching and in-flight deduplication so identical links aren't scanned repeatedly.
 
-## Установка на новом компьютере
+## Installation
 
-Предполагается, что у вас уже склонирован и настроен [Vencord](https://docs.vencord.dev/installing/custom-plugins/) из исходников.
+Make sure you have a source build of [Vencord](https://docs.vencord.dev/installing/custom-plugins/) set up.
 
 ```bash
-cd /путь/к/Vencord/src/userplugins
+cd /path/to/Vencord/src/userplugins
 git clone git@github.com:Giraf1k/antiPhishing.git
-# или по HTTPS:
+# or via HTTPS:
 # git clone https://github.com/Giraf1k/antiPhishing.git
 ```
 
-Соберите Vencord (при необходимости выполните `pnpm inject`):
+Build Vencord (and run `pnpm inject` if you haven't injected yet):
 
 ```bash
-cd /путь/к/Vencord
+cd /path/to/Vencord
 pnpm build --dev
 ```
 
-> **Важно:** Плагин содержит `native.ts` (код для Electron main process). После установки или обновления нужно **полностью закрыть Discord** (выйти из системного трея / `Ctrl+Q`, а не `Ctrl+R`) и запустить его заново, затем включить **AntiPhishing** в `Настройки → Vencord → Plugins`.
+> **Important:** This plugin includes a `native.ts` Electron main-process module. After installing or updating, **fully quit Discord** (exit from the system tray / `Ctrl+Q`, not `Ctrl+R`) and launch it again, then enable **AntiPhishing** in `Settings → Vencord → Plugins`.
 
-## Обновление
+## Updating
 
 ```bash
-cd /путь/к/Vencord/src/userplugins/antiPhishing
+cd /path/to/Vencord/src/userplugins/antiPhishing
 git pull
-cd /путь/к/Vencord
+cd /path/to/Vencord
 pnpm build --dev
 ```
 
-## Лицензия
+## License
 
-GPL-3.0-or-later
+[GPL-3.0-or-later](LICENSE)

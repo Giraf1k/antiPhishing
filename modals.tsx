@@ -9,6 +9,7 @@ import { copyWithToast } from "@utils/discord";
 import { isTruthy } from "@utils/guards";
 import { Modal, openModal, React, Tooltip, useEffect, useState } from "@webpack/common";
 
+import { t } from "./i18n";
 import {
     type AttachmentScanResult,
     getCachedAttachmentScan,
@@ -55,20 +56,22 @@ export function StatusShapeIcon({ status, size = 12 }: { status: ScanStatus; siz
 }
 
 export function getStatusLabel(status: ScanStatus): string {
+    const str = t();
     switch (status) {
-        case "safe": return "Чисто";
-        case "redirect": return "Редирект";
-        case "warning": return "Внимание";
-        case "danger": return "Опасно / Подозрительно";
-        default: return "Проверка...";
+        case "safe": return str.statusSafe;
+        case "redirect": return str.statusRedirect;
+        case "warning": return str.statusWarning;
+        case "danger": return str.statusDanger;
+        default: return str.statusScanning;
     }
 }
 
 function formatBytes(bytes: number): string {
+    const str = t();
     if (!bytes || bytes <= 0) return "—";
-    if (bytes < 1024) return `${bytes} Б`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} МБ`;
+    if (bytes < 1024) return `${bytes} ${str.unitBytes}`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} ${str.unitKb}`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} ${str.unitMb}`;
 }
 
 function openExternalUrl(url: string) {
@@ -98,6 +101,7 @@ async function getVirusTotalUrlPage(url: string, guiUrl?: string): Promise<strin
 function UrlReportBody({ initialResult, visibleText, transitionState, onClose }: { initialResult: UrlScanResult; visibleText?: string; transitionState: number; onClose: () => void; }) {
     const [result, setResult] = useState<UrlScanResult>(initialResult);
     const [submitting, setSubmitting] = useState(false);
+    const str = t();
 
     useEffect(() => {
         return subscribeUrlScan(initialResult.key, setResult);
@@ -106,20 +110,20 @@ function UrlReportBody({ initialResult, visibleText, transitionState, onClose }:
     const hasVtKey = Boolean(settings.store.virusTotalApiKey.trim());
     const canSubmitExactUrl = hasVtKey && Boolean(result.vt) && (!result.vt?.found || result.vt?.scope === "domain") && !result.vt?.submitted;
     const vtButtonText = submitting
-        ? "Сканирование в VT..."
+        ? str.btnScanningVt
         : !hasVtKey
-            ? "Перепроверить"
+            ? str.btnRescan
             : canSubmitExactUrl
-                ? "Отправить URL на скан VT"
+                ? str.btnSubmitVt
                 : result.vt?.submitted && !result.vt.found
-                    ? "Проверить готовность VT"
-                    : "Проверить в VT";
+                    ? str.btnCheckVtStatus
+                    : str.btnCheckVt;
 
     return (
         <Modal
             transitionState={transitionState}
             onClose={onClose}
-            title="Отчёт проверки ссылки"
+            title={str.urlModalTitle}
             size="md"
             actions={[
                 {
@@ -136,14 +140,14 @@ function UrlReportBody({ initialResult, visibleText, transitionState, onClose }:
                     }
                 },
                 {
-                    text: "Открыть в VirusTotal",
+                    text: str.btnOpenVt,
                     variant: "secondary",
                     onClick: () => {
                         void getVirusTotalUrlPage(result.finalUrl || result.url, result.vt?.guiUrl).then(openExternalUrl);
                     }
                 },
                 {
-                    text: "Закрыть",
+                    text: str.btnClose,
                     variant: "primary",
                     onClick: onClose
                 }
@@ -153,17 +157,17 @@ function UrlReportBody({ initialResult, visibleText, transitionState, onClose }:
                 <div className={`vc-ap-status-banner vc-ap-status-${result.status}`}>
                     <StatusShapeIcon status={result.status} size={16} />
                     <strong>{getStatusLabel(result.status)}</strong>
-                    {result.isTrusted && <span className="vc-ap-pill-tag">Доверенный домен</span>}
+                    {result.isTrusted && <span className="vc-ap-pill-tag">{str.trustedTag}</span>}
                 </div>
 
                 <div className="vc-ap-section">
-                    <div className="vc-ap-label">Исходная ссылка</div>
+                    <div className="vc-ap-label">{str.labelOriginalUrl}</div>
                     <div className="vc-ap-code-box">{result.url}</div>
                 </div>
 
                 {result.redirectChain.length > 1 && (
                     <div className="vc-ap-section">
-                        <div className="vc-ap-label">Цепочка редиректов ({result.redirectChain.length - 1})</div>
+                        <div className="vc-ap-label">{str.labelRedirectChain(result.redirectChain.length - 1)}</div>
                         <div className="vc-ap-code-box">
                             {result.redirectChain.map((hop, idx) => (
                                 <div key={`${idx}-${hop}`} className="vc-ap-hop">
@@ -176,7 +180,7 @@ function UrlReportBody({ initialResult, visibleText, transitionState, onClose }:
 
                 {result.reasons.length > 0 && (
                     <div className="vc-ap-section">
-                        <div className="vc-ap-label">Причины и находки</div>
+                        <div className="vc-ap-label">{str.labelReasons}</div>
                         <ul className="vc-ap-list">
                             {result.reasons.map((reason, idx) => (
                                 <li key={idx}>{reason}</li>
@@ -186,20 +190,20 @@ function UrlReportBody({ initialResult, visibleText, transitionState, onClose }:
                 )}
 
                 <div className="vc-ap-section">
-                    <div className="vc-ap-label">Источники проверки</div>
+                    <div className="vc-ap-label">{str.labelSources}</div>
                     <div className="vc-ap-engines">
                         <div className="vc-ap-engine-row">
-                            <span>Локальные базы фишинга</span>
-                            <span>{result.blocklist?.matched ? `Найдено (${result.blocklist.source})` : settings.store.enableLocalBlocklists ? "Чисто" : "Выкл"}</span>
+                            <span>{str.engineLocalDb}</span>
+                            <span>{result.blocklist?.matched ? str.engineLocalFound(result.blocklist.source ?? "") : settings.store.enableLocalBlocklists ? str.statusSafe : str.engineDisabled}</span>
                         </div>
                         <div className="vc-ap-engine-row">
-                            <span>URLhaus (abuse.ch)</span>
+                            <span>{str.engineUrlHaus}</span>
                             <span>
                                 {result.urlhaus
                                     ? result.urlhaus.found
-                                        ? `Угроза: ${result.urlhaus.threat ?? "malware"}`
-                                        : result.urlhaus.error ?? "Чисто"
-                                    : settings.store.abuseChAuthKey.trim() ? "Не проверялось" : "Нет Auth-Key"}
+                                        ? str.engineThreat(result.urlhaus.threat ?? "malware")
+                                        : result.urlhaus.error ?? str.statusSafe
+                                    : settings.store.abuseChAuthKey.trim() ? str.engineNotChecked : str.engineNoAuthKey}
                             </span>
                         </div>
                         <div className="vc-ap-engine-row">
@@ -207,9 +211,9 @@ function UrlReportBody({ initialResult, visibleText, transitionState, onClose }:
                             <span>
                                 {result.vt
                                     ? result.vt.found
-                                        ? `${result.vt.malicious} опасн. / ${result.vt.suspicious} подозр. / ${result.vt.harmless} чисто${result.vt.scope === "domain" ? " (по домену)" : ""}`
-                                        : result.vt.error ?? "Нет в базе VT"
-                                    : hasVtKey ? "По нажатию «Проверить в VT»" : "Нет API-ключа"}
+                                        ? str.engineVtStats(result.vt.malicious, result.vt.suspicious, result.vt.harmless, result.vt.scope === "domain")
+                                        : result.vt.error ?? str.engineVtNotFound
+                                    : hasVtKey ? str.engineVtManualHint : str.engineNoApiKey}
                             </span>
                         </div>
                     </div>
@@ -229,21 +233,22 @@ export function openUrlReportModal(result: UrlScanResult, visibleText?: string) 
 
 export function openLinkWarningModal(result: UrlScanResult, onProceed: () => void) {
     const isDanger = result.status === "danger";
+    const str = t();
 
     openModal(props => (
         <ErrorBoundary>
             <Modal
                 {...props}
-                title={isDanger ? "Опасная ссылка заблокирована" : "Внимание: обнаружен редирект"}
+                title={isDanger ? str.warnDangerTitle : str.warnRedirectTitle}
                 size="md"
                 actions={[
                     {
-                        text: "Отмена",
+                        text: str.btnCancel,
                         variant: "primary",
                         onClick: props.onClose
                     },
                     {
-                        text: "Всё равно открыть",
+                        text: str.btnProceedAnyway,
                         variant: "critical-secondary",
                         onClick: () => {
                             props.onClose();
@@ -259,20 +264,20 @@ export function openLinkWarningModal(result: UrlScanResult, onProceed: () => voi
                     </div>
 
                     <div className="vc-ap-section">
-                        <div className="vc-ap-label">Адрес перехода</div>
+                        <div className="vc-ap-label">{str.labelDestination}</div>
                         <div className="vc-ap-code-box">{result.url}</div>
                     </div>
 
                     {result.finalUrl && result.finalUrl !== result.url && (
                         <div className="vc-ap-section">
-                            <div className="vc-ap-label">Конечный адрес после редиректа</div>
+                            <div className="vc-ap-label">{str.labelFinalDestination}</div>
                             <div className="vc-ap-code-box">{result.finalUrl}</div>
                         </div>
                     )}
 
                     {result.reasons.length > 0 && (
                         <div className="vc-ap-section">
-                            <div className="vc-ap-label">Почему ссылка отмечена</div>
+                            <div className="vc-ap-label">{str.labelWhyFlagged}</div>
                             <ul className="vc-ap-list">
                                 {result.reasons.map((r, i) => <li key={i}>{r}</li>)}
                             </ul>
@@ -286,6 +291,7 @@ export function openLinkWarningModal(result: UrlScanResult, onProceed: () => voi
 
 function AttachmentReportBody({ initialResult, transitionState, onClose }: { initialResult: AttachmentScanResult; transitionState: number; onClose: () => void; }) {
     const [result, setResult] = useState<AttachmentScanResult>(initialResult);
+    const str = t();
 
     useEffect(() => {
         return subscribeAttachmentScan(initialResult.id, setResult);
@@ -295,11 +301,11 @@ function AttachmentReportBody({ initialResult, transitionState, onClose }: { ini
         <Modal
             transitionState={transitionState}
             onClose={onClose}
-            title="Отчёт проверки файла"
+            title={str.fileModalTitle}
             size="md"
             actions={[
                 {
-                    text: result.sha256 ? "Перепроверить хеш" : "Проверить SHA-256",
+                    text: result.sha256 ? str.btnRecheckHash : str.btnScanSha256,
                     variant: "secondary",
                     onClick: () => {
                         void scanAttachmentItem({
@@ -311,17 +317,17 @@ function AttachmentReportBody({ initialResult, transitionState, onClose }: { ini
                     }
                 },
                 result.sha256 && {
-                    text: "Скопировать SHA-256",
+                    text: str.btnCopySha256,
                     variant: "secondary",
-                    onClick: () => copyWithToast(result.sha256!, "SHA-256 скопирован!")
+                    onClick: () => copyWithToast(result.sha256!, str.toastShaCopied)
                 },
                 result.sha256 && {
-                    text: "Открыть в VirusTotal",
+                    text: str.btnOpenVt,
                     variant: "secondary",
                     onClick: () => openExternalUrl(`https://www.virustotal.com/gui/file/${result.sha256}`)
                 },
                 {
-                    text: "Закрыть",
+                    text: str.btnClose,
                     variant: "primary",
                     onClick: onClose
                 }
@@ -335,20 +341,20 @@ function AttachmentReportBody({ initialResult, transitionState, onClose }: { ini
                 </div>
 
                 <div className="vc-ap-section">
-                    <div className="vc-ap-label">Файл</div>
+                    <div className="vc-ap-label">{str.labelFile}</div>
                     <div className="vc-ap-code-box">{result.filename}</div>
                 </div>
 
                 <div className="vc-ap-section">
                     <div className="vc-ap-label">SHA-256</div>
                     <div className="vc-ap-code-box">
-                        {result.sha256 ?? (result.status === "scanning" ? "Вычисляется..." : result.tooLarge ? "Пропущено (превышен лимит размера)" : "Не вычислен")}
+                        {result.sha256 ?? (result.status === "scanning" ? str.hashComputing : result.tooLarge ? str.hashSkippedLarge : str.hashNotComputed)}
                     </div>
                 </div>
 
                 {result.reasons.length > 0 && (
                     <div className="vc-ap-section">
-                        <div className="vc-ap-label">Причины и находки</div>
+                        <div className="vc-ap-label">{str.labelReasons}</div>
                         <ul className="vc-ap-list">
                             {result.reasons.map((r, i) => <li key={i}>{r}</li>)}
                         </ul>
@@ -356,16 +362,16 @@ function AttachmentReportBody({ initialResult, transitionState, onClose }: { ini
                 )}
 
                 <div className="vc-ap-section">
-                    <div className="vc-ap-label">Антивирусные базы</div>
+                    <div className="vc-ap-label">{str.labelAvEngines}</div>
                     <div className="vc-ap-engines">
                         <div className="vc-ap-engine-row">
                             <span>VirusTotal (SHA-256)</span>
                             <span>
                                 {result.vt
                                     ? result.vt.found
-                                        ? `${result.vt.malicious} опасн. / ${result.vt.suspicious} подозр. / ${result.vt.harmless} чисто`
-                                        : result.vt.error ?? "Хеш не найден в VT"
-                                    : settings.store.virusTotalApiKey.trim() ? "Не проверялось" : "Нет API-ключа"}
+                                        ? str.engineVtStats(result.vt.malicious, result.vt.suspicious, result.vt.harmless, false)
+                                        : result.vt.error ?? str.engineVtFileNotFound
+                                    : settings.store.virusTotalApiKey.trim() ? str.engineNotChecked : str.engineNoApiKey}
                             </span>
                         </div>
                         <div className="vc-ap-engine-row">
@@ -373,16 +379,16 @@ function AttachmentReportBody({ initialResult, transitionState, onClose }: { ini
                             <span>
                                 {result.malwareBazaar
                                     ? result.malwareBazaar.found
-                                        ? `Вредонос: ${result.malwareBazaar.signature ?? "найден"}`
-                                        : result.malwareBazaar.error ?? "Чисто"
-                                    : settings.store.abuseChAuthKey.trim() ? "Не проверялось" : "Нет Auth-Key"}
+                                        ? str.engineMalwareFound(result.malwareBazaar.signature)
+                                        : result.malwareBazaar.error ?? str.statusSafe
+                                    : settings.store.abuseChAuthKey.trim() ? str.engineNotChecked : str.engineNoAuthKey}
                             </span>
                         </div>
                     </div>
                 </div>
 
                 {result.error && (
-                    <div className="vc-ap-error">Ошибка: {result.error}</div>
+                    <div className="vc-ap-error">{str.labelError(result.error)}</div>
                 )}
             </div>
         </Modal>
@@ -399,6 +405,7 @@ export function openAttachmentReportModal(result: AttachmentScanResult) {
 
 function AttachmentBadgeItem({ attachment }: { attachment: { id: string; filename: string; url: string; size?: number; }; }) {
     const [result, setResult] = useState<AttachmentScanResult | undefined>(() => getCachedAttachmentScan(attachment.id));
+    const str = t();
 
     useEffect(() => {
         const unsub = subscribeAttachmentScan(attachment.id, setResult);
@@ -411,11 +418,11 @@ function AttachmentBadgeItem({ attachment }: { attachment: { id: string; filenam
 
     let subtitle = getStatusLabel(status);
     if (result?.vt?.found && result.vt.malicious > 0) {
-        subtitle = `VT: ${result.vt.malicious} детектов`;
+        subtitle = str.pillVtDetects(result.vt.malicious);
     } else if (result?.malwareBazaar?.found) {
-        subtitle = `MalwareBazaar: ${result.malwareBazaar.signature ?? "угроза"}`;
+        subtitle = str.pillMbThreat(result.malwareBazaar.signature);
     } else if (result?.manualPending) {
-        subtitle = "Нажмите для SHA-256";
+        subtitle = str.pillClickSha;
     } else if (shortHash && status === "safe") {
         subtitle = `SHA-256: ${shortHash}`;
     } else if (result?.reasons[0]) {
@@ -425,8 +432,8 @@ function AttachmentBadgeItem({ attachment }: { attachment: { id: string; filenam
     const tooltipText = result?.reasons.length
         ? `${getStatusLabel(status)}: ${result.reasons.join("; ")}`
         : result?.sha256
-            ? `SHA-256: ${result.sha256} (клик для отчёта)`
-            : "Нажмите для проверки файла";
+            ? str.pillTooltipHash(result.sha256)
+            : str.pillTooltipScan;
 
     return (
         <Tooltip text={tooltipText}>

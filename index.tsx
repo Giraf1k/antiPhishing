@@ -10,6 +10,7 @@ import ErrorBoundary from "@components/ErrorBoundary";
 import definePlugin from "@utils/types";
 import { React, showToast, useEffect, useState } from "@webpack/common";
 
+import { t } from "./i18n";
 import {
     AttachmentGuardAccessory,
     getStatusLabel,
@@ -29,7 +30,7 @@ import {
     subscribeUrlScan,
     type UrlScanResult
 } from "./scanner";
-import { settings } from "./settings";
+import { setOnLanguageChange, settings } from "./settings";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const LINK_SELECTOR = [
@@ -99,16 +100,17 @@ function createBadgeSvg(status: ScanStatus): SVGSVGElement {
 }
 
 function buildTooltip(result: UrlScanResult): string {
+    const str = t();
     const label = getStatusLabel(result.status);
     if (result.status === "scanning") {
-        return `AntiPhishing: проверка ${result.domain}...`;
+        return str.tooltipChecking(result.domain);
     }
 
     const details: string[] = [];
     if (result.reasons.length > 0) {
         details.push(result.reasons.slice(0, 2).join("; "));
     } else if (result.isTrusted) {
-        details.push("Доверенный домен");
+        details.push(str.tooltipTrusted);
     }
 
     if (result.vt?.found) {
@@ -116,7 +118,7 @@ function buildTooltip(result: UrlScanResult): string {
     }
 
     const suffix = details.length ? ` — ${details.join(" | ")}` : "";
-    return `AntiPhishing: ${label}${suffix}\nНажмите для подробного отчёта`;
+    return `AntiPhishing: ${label}${suffix}\n${str.tooltipClickReport}`;
 }
 
 function updateBadgeElement(badge: HTMLElement, result: UrlScanResult) {
@@ -142,7 +144,7 @@ function decorateAnchor(anchor: HTMLAnchorElement) {
     badge.className = "vc-ap-badge vc-ap-badge-scanning";
     badge.setAttribute("role", "button");
     badge.setAttribute("tabindex", "0");
-    badge.title = "AntiPhishing: проверка ссылки...";
+    badge.title = t().tooltipCheckingGeneric;
     badge.appendChild(createBadgeSvg("scanning"));
 
     const openReport = (e: Event) => {
@@ -187,6 +189,19 @@ function cleanupDetachedSubscriptions() {
             unsub();
             activeUnsubscribers.delete(badge);
         }
+    }
+}
+
+function clearAllRenderedBadges() {
+    for (const [badge, unsub] of activeUnsubscribers) {
+        unsub();
+        badge.remove();
+    }
+    activeUnsubscribers.clear();
+
+    for (const anchor of document.querySelectorAll<HTMLAnchorElement>('a[data-vc-ap-bound="1"]')) {
+        delete anchor.dataset.vcApBound;
+        delete anchor.dataset.vcApKey;
     }
 }
 
@@ -245,6 +260,7 @@ function handleDocumentClick(e: MouseEvent) {
 const SettingsHeader = ErrorBoundary.wrap(() => {
     const [stats, setStats] = useState<BlocklistStats | null>(null);
     const [refreshing, setRefreshing] = useState(false);
+    const str = t();
 
     useEffect(() => {
         void fetchBlocklistStats().then(setStats);
@@ -254,18 +270,18 @@ const SettingsHeader = ErrorBoundary.wrap(() => {
         <div className="vc-ap-modal-body" style={{ marginBottom: 16 }}>
             <div className="vc-ap-status-banner">
                 <StatusShapeIcon status="safe" size={12} />
-                <span>Чисто</span>
+                <span>{str.statusSafe}</span>
                 <span style={{ opacity: 0.4 }}>|</span>
                 <StatusShapeIcon status="redirect" size={12} />
-                <span>Редирект / Внимание</span>
+                <span>{str.legendRedirectWarn}</span>
                 <span style={{ opacity: 0.4 }}>|</span>
                 <StatusShapeIcon status="danger" size={12} />
-                <span>Опасно</span>
+                <span>{str.legendDanger}</span>
             </div>
 
             <div className="vc-ap-engines">
                 <div className="vc-ap-engine-row">
-                    <span>Загружено доменов в локальных базах</span>
+                    <span>{str.statsLoadedDomains}</span>
                     <span>
                         {stats ? stats.totalDomains.toLocaleString() : "—"}
                     </span>
@@ -290,23 +306,23 @@ const SettingsHeader = ErrorBoundary.wrap(() => {
                         setRefreshing(false);
                         showToast({
                             text: updated
-                                ? `Базы обновлены: ${updated.totalDomains.toLocaleString()} доменов`
-                                : "Не удалось обновить базы",
+                                ? str.toastListsUpdated(updated.totalDomains.toLocaleString())
+                                : str.toastListsFailed,
                             variant: updated ? "success" : "critical"
                         });
                     }}
                 >
-                    {refreshing ? "Обновление баз..." : "Обновить локальные базы"}
+                    {refreshing ? str.btnRefreshingLists : str.btnRefreshLists}
                 </button>
                 <button
                     type="button"
                     className="vc-ap-attach-pill"
                     onClick={() => {
                         clearScanCaches();
-                        showToast({ text: "Кэш проверок очищен", variant: "success" });
+                        showToast({ text: str.toastCacheCleared, variant: "success" });
                     }}
                 >
-                    Очистить кэш проверок
+                    {str.btnClearCache}
                 </button>
             </div>
         </div>
@@ -315,7 +331,7 @@ const SettingsHeader = ErrorBoundary.wrap(() => {
 
 export default definePlugin({
     name: "AntiPhishing",
-    description: "Сканер ссылок и вложений (SHA-256) через локальные фишинг-базы, эвристики, редиректы, URLhaus, MalwareBazaar и VirusTotal с бейджами статуса.",
+    description: "Link and attachment (SHA-256) security scanner with local phishing lists, heuristics, redirect expansion, URLhaus, MalwareBazaar, and VirusTotal status badges.",
     authors: [{ name: "Giraf1k", id: 831099667050922035n }],
     dependencies: ["MessageAccessoriesAPI"],
     settings,
@@ -326,6 +342,12 @@ export default definePlugin({
     },
 
     start() {
+        setOnLanguageChange(() => {
+            clearScanCaches();
+            clearAllRenderedBadges();
+            scheduleDomScan();
+        });
+
         void initBlocklists(false);
         blocklistInterval = setInterval(() => {
             void initBlocklists(false);
@@ -340,6 +362,7 @@ export default definePlugin({
     },
 
     stop() {
+        setOnLanguageChange(null);
         document.removeEventListener("click", handleDocumentClick, true);
 
         if (observer) {
@@ -355,15 +378,6 @@ export default definePlugin({
             blocklistInterval = null;
         }
 
-        for (const [badge, unsub] of activeUnsubscribers) {
-            unsub();
-            badge.remove();
-        }
-        activeUnsubscribers.clear();
-
-        for (const anchor of document.querySelectorAll<HTMLAnchorElement>('a[data-vc-ap-bound="1"]')) {
-            delete anchor.dataset.vcApBound;
-            delete anchor.dataset.vcApKey;
-        }
+        clearAllRenderedBadges();
     }
 });
